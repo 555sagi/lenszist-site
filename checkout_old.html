@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get LensZist Pro | LensZist</title>
+<meta name="description" content="Pay securely and get your LensZist Pro license key.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<style>
+  .step { margin: 26px 0; }
+  .qr { background: #fff; padding: 12px; border-radius: 14px; display: inline-block; }
+  .key { font-family: ui-monospace, Consolas, monospace; font-size: 1.15rem; background: var(--card); border: 1px solid var(--line); padding: 14px 16px; border-radius: 12px; word-break: break-all; }
+  input { padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; font-size: 1rem; width: 100%; max-width: 360px; background: var(--bg); color: var(--fg); font-family: inherit; }
+  .msg { color: var(--muted); }
+  .bad { color: #b42318; }
+  .pay-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px; max-width: 560px; }
+  .amount { font-size: 2.4rem; font-weight: 800; letter-spacing: -0.03em; margin: 6px 0 14px; }
+  .divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .9rem; margin: 22px 0; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="index.html"><span class="mark">&#10022;</span> LensZist</a>
+  <nav><a href="pricing.html">Pricing</a><a href="contact.html">Contact</a></nav>
+</div></header>
+
+<main><div class="wrap">
+  <h1>Get LensZist Pro</h1>
+  <p class="lede">Pro gives you 4,000 explanations a month for 30 days. Pay once, then paste your license key into the extension.</p>
+
+  <section class="step" id="step-start">
+    <div class="pay-card">
+      <p><strong>Pay &#8377;199 for 30 days</strong></p>
+      <p><label>Email (optional, for receipts and support)<br><input id="email" type="email" autocomplete="email"></label></p>
+      <p><button class="btn" id="start">Continue to payment</button></p>
+      <p class="msg" id="start-msg"></p>
+      <p class="msg">You will pay on a secure PhonePe page. We never see your card or UPI PIN.</p>
+    </div>
+  </section>
+
+  <section class="step" id="step-wait" hidden>
+    <h2>Confirming your payment</h2>
+    <p class="msg" id="wait-msg">Keep this page open. Your license key appears here as soon as the payment is confirmed.</p>
+  </section>
+
+  <section class="step" id="step-key" hidden>
+    <h2>Your license key</h2>
+    <p class="key" id="license-key"></p>
+    <p><button class="btn ghost" id="copy">Copy key</button></p>
+    <p>In the extension, click the gear icon, paste the key under &quot;Activate Pro&quot;, and click Activate. Keep it private: it works on up to three browsers.</p>
+  </section>
+
+  <section class="step" id="fallback" hidden>
+    <div class="divider">or pay by UPI</div>
+    <h2>Pay &#8377;<span id="amount"></span> by UPI</h2>
+    <p>Scan this code with any UPI app. Payee: <strong id="payee"></strong>.</p>
+    <p><span class="qr" id="qr"></span></p>
+    <p class="msg">Order reference: <strong id="note"></strong></p>
+    <h3>Then enter the transaction reference</h3>
+    <p><input id="utr" type="text" autocomplete="off" placeholder="e.g. 412345678901"></p>
+    <p><button class="btn" id="submit-utr">I have paid</button></p>
+    <p class="msg bad" id="utr-msg"></p>
+  </section>
+</div></main>
+
+<footer><div class="wrap"><p>Questions? <a href="contact.html">Contact us</a>. <a href="refund.html">Refund policy</a>.</p></div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+(function () {
+  // The live API address.
+  const API = 'https://api.lenszist.zentrotv.in';
+  const STORE = 'lenszist-order';
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on) => ($(id).hidden = !on);
+  let order = null;
+  let poll = null;
+
+  function save(value) { try { localStorage.setItem(STORE, JSON.stringify(value)); } catch (e) {} }
+  function load() { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; } }
+
+  async function api(path, options) {
+    const response = await fetch(API + path, {
+      method: options.method || 'GET',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {}),
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      credentials: 'omit',
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error((data.error && data.error.code) || 'FAILED');
+    return data;
+  }
+
+  function startPolling() {
+    show('step-start', false); show('step-wait', true); show('fallback', false);
+    clearInterval(poll);
+    poll = setInterval(checkStatus, 10000);
+    checkStatus();
+  }
+
+  async function checkStatus() {
+    if (!order) return;
+    try {
+      const data = await api('/v1/orders/' + order.orderId, { headers: { 'X-Order-Token': order.orderToken } });
+      if (data.licenseKey) {
+        clearInterval(poll);
+        $('license-key').textContent = data.licenseKey;
+        show('step-wait', false); show('step-key', true);
+        save({ done: true });
+      } else if (data.status === 'REJECTED') {
+        clearInterval(poll);
+        show('step-wait', false);
+        $('start-msg').textContent = 'This payment was not completed. Please start again, or contact us if money was taken.';
+        show('step-start', true);
+        save({ done: true });
+      }
+    } catch (e) {
+      // A short network failure is not an error for the customer; keep checking.
+    }
+  }
+
+  function showUpiFallback(o) {
+    $('amount').textContent = o.amountInr;
+    $('payee').textContent = o.payeeName;
+    $('note').textContent = o.note;
+    const qr = qrcode(0, 'M');
+    qr.addData(o.upiLink);
+    qr.make();
+    $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2 }); // generated by the library, not from user input
+    show('fallback', true);
+  }
+
+  $('start').addEventListener('click', async () => {
+    $('start-msg').textContent = 'Starting your payment…';
+    try {
+      const email = $('email').value.trim();
+      const body = { plan: 'pro' };
+      if (email) body.email = email;
+      order = await api('/v1/checkout/create', { method: 'POST', body });
+      save({ orderId: order.orderId, orderToken: order.orderToken, provider: order.provider, amountInr: order.amountInr, payeeName: order.payeeName, note: order.note, upiLink: order.upiLink });
+      if (order.redirectUrl) {
+        // Send the customer to PhonePe's secure page. They return here afterwards.
+        window.location.href = order.redirectUrl;
+        return;
+      }
+      showUpiFallback(order);
+    } catch (e) {
+      $('start-msg').textContent = 'Sorry, we could not start the payment. Please try again in a few minutes.';
+    }
+  });
+
+  $('submit-utr').addEventListener('click', async () => {
+    const utr = $('utr').value.trim();
+    $('utr-msg').textContent = '';
+    if (!/^[A-Za-z0-9]{8,30}$/.test(utr)) { $('utr-msg').textContent = 'Please enter the transaction ID from your UPI app (8 to 30 letters or digits).'; return; }
+    try {
+      await api('/v1/checkout/submit-utr', { method: 'POST', body: { orderId: order.orderId, utr }, headers: { 'X-Order-Token': order.orderToken } });
+      save(Object.assign(load() || {}, { utrSubmitted: true }));
+      show('fallback', false);
+      startPolling();
+    } catch (e) {
+      $('utr-msg').textContent = 'That transaction ID was already used or is not valid. Check it and try again.';
+    }
+  });
+
+  $('copy').addEventListener('click', () => {
+    navigator.clipboard.writeText($('license-key').textContent).then(() => { $('copy').textContent = 'Copied'; });
+  });
+
+  // Resume an order saved in this browser (for example, after returning from PhonePe).
+  // Shows the key once it is available.
+  function showKey(key) {
+    clearInterval(poll);
+    $('license-key').textContent = key;
+    show('step-wait', false); show('step-start', false); show('fallback', false); show('step-key', true);
+    save({ done: true });
+  }
+
+  // Resume an unfinished order. The server decides what to show, so orders made on any
+  // earlier version of this page resume correctly too.
+  async function resume(saved) {
+    order = saved;
+    try {
+      const data = await api('/v1/orders/' + order.orderId, { headers: { 'X-Order-Token': order.orderToken } });
+      if (data.licenseKey) return showKey(data.licenseKey);
+      if (data.status === 'PAYMENT_REPORTED') return startPolling();          // waiting for approval
+      if (data.status === 'PENDING' && saved.provider === 'phonepe') return startPolling(); // paying on PhonePe
+      if (data.status === 'PENDING') return showUpiFallback(saved);          // manual: enter the UTR
+      if (data.status === 'FULFILLED') {
+        show('step-start', false); show('step-wait', false);
+        $('start-msg').textContent = 'Your key was already shown. If you lost it, contact us with your order email and transaction reference.';
+        show('step-start', true); save({ done: true });
+        return;
+      }
+      if (data.status === 'REJECTED') {
+        show('step-start', true);
+        $('start-msg').textContent = 'This order was not completed. Please start again, or contact us if money was taken.';
+        save({ done: true });
+      }
+    } catch (e) {
+      // Cannot reach the server right now: keep the order and try again on the next visit.
+      show('step-start', true);
+      $('start-msg').textContent = 'We could not check your order just now. Please refresh the page in a minute.';
+    }
+  }
+
+  const saved = load();
+  if (saved && saved.orderId && !saved.done) resume(saved);
+})();
+</script>
+</body>
+</html>
