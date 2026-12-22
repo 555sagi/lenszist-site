@@ -45,6 +45,12 @@
     <p class="msg" id="wait-msg">Keep this page open. Your license key appears here as soon as the payment is confirmed.</p>
   </section>
 
+  <section class="step" id="step-continue" hidden>
+    <h2>Your payment is not finished</h2>
+    <p class="msg">You can continue to the secure payment page, or start again with a new order. Nothing has been charged unless you completed the payment.</p>
+    <p><a class="btn" id="continue-pay" href="#">Continue to payment</a> <button class="btn ghost" id="start-over">Start over</button></p>
+  </section>
+
   <section class="step" id="step-key" hidden>
     <h2>Your license key</h2>
     <p class="key" id="license-key"></p>
@@ -139,7 +145,7 @@
       const body = { plan: 'pro' };
       if (email) body.email = email;
       order = await api('/v1/checkout/create', { method: 'POST', body });
-      save({ orderId: order.orderId, orderToken: order.orderToken, provider: order.provider, amountInr: order.amountInr, payeeName: order.payeeName, note: order.note, upiLink: order.upiLink });
+      save({ orderId: order.orderId, orderToken: order.orderToken, provider: order.provider, redirectUrl: order.redirectUrl, amountInr: order.amountInr, payeeName: order.payeeName, note: order.note, upiLink: order.upiLink });
       if (order.redirectUrl) {
         // Send the customer to PhonePe's secure page. They return here afterwards.
         window.location.href = order.redirectUrl;
@@ -170,6 +176,23 @@
   });
 
   // Resume an order saved in this browser (for example, after returning from PhonePe).
+  // An unpaid PhonePe order: offer to continue, or start over. Paid orders never reach here,
+  // because the status check on resume has already fulfilled them.
+  function showContinue(saved) {
+    clearInterval(poll);
+    show('step-start', false); show('step-wait', false); show('fallback', false); show('step-key', false);
+    $('continue-pay').href = saved.redirectUrl || '#';
+    show('step-continue', true);
+  }
+
+  $('start-over').addEventListener('click', () => {
+    // The old order stays pending on the server and closes by itself after two hours.
+    localStorage.removeItem(STORE);
+    order = null;
+    show('step-continue', false); show('step-start', true);
+    $('start-msg').textContent = '';
+  });
+
   // Shows the key once it is available.
   function showKey(key) {
     clearInterval(poll);
@@ -186,7 +209,7 @@
       const data = await api('/v1/orders/' + order.orderId, { headers: { 'X-Order-Token': order.orderToken } });
       if (data.licenseKey) return showKey(data.licenseKey);
       if (data.status === 'PAYMENT_REPORTED') return startPolling();          // waiting for approval
-      if (data.status === 'PENDING' && saved.provider === 'phonepe') return startPolling(); // paying on PhonePe
+      if (data.status === 'PENDING' && saved.provider === 'phonepe') return showContinue(saved); // not paid yet
       if (data.status === 'PENDING') return showUpiFallback(saved);          // manual: enter the UTR
       if (data.status === 'FULFILLED') {
         show('step-start', false); show('step-wait', false);
