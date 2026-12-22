@@ -139,7 +139,7 @@
       const body = { plan: 'pro' };
       if (email) body.email = email;
       order = await api('/v1/checkout/create', { method: 'POST', body });
-      save({ orderId: order.orderId, orderToken: order.orderToken, provider: order.provider });
+      save({ orderId: order.orderId, orderToken: order.orderToken, provider: order.provider, amountInr: order.amountInr, payeeName: order.payeeName, note: order.note, upiLink: order.upiLink });
       if (order.redirectUrl) {
         // Send the customer to PhonePe's secure page. They return here afterwards.
         window.location.href = order.redirectUrl;
@@ -157,6 +157,7 @@
     if (!/^[A-Za-z0-9]{8,30}$/.test(utr)) { $('utr-msg').textContent = 'Please enter the transaction ID from your UPI app (8 to 30 letters or digits).'; return; }
     try {
       await api('/v1/checkout/submit-utr', { method: 'POST', body: { orderId: order.orderId, utr }, headers: { 'X-Order-Token': order.orderToken } });
+      save(Object.assign(load() || {}, { utrSubmitted: true }));
       show('fallback', false);
       startPolling();
     } catch (e) {
@@ -169,11 +170,44 @@
   });
 
   // Resume an order saved in this browser (for example, after returning from PhonePe).
-  const saved = load();
-  if (saved && saved.orderId && !saved.done) {
-    order = saved;
-    startPolling();
+  // Shows the key once it is available.
+  function showKey(key) {
+    clearInterval(poll);
+    $('license-key').textContent = key;
+    show('step-wait', false); show('step-start', false); show('fallback', false); show('step-key', true);
+    save({ done: true });
   }
+
+  // Resume an unfinished order. The server decides what to show, so orders made on any
+  // earlier version of this page resume correctly too.
+  async function resume(saved) {
+    order = saved;
+    try {
+      const data = await api('/v1/orders/' + order.orderId, { headers: { 'X-Order-Token': order.orderToken } });
+      if (data.licenseKey) return showKey(data.licenseKey);
+      if (data.status === 'PAYMENT_REPORTED') return startPolling();          // waiting for approval
+      if (data.status === 'PENDING' && saved.provider === 'phonepe') return startPolling(); // paying on PhonePe
+      if (data.status === 'PENDING') return showUpiFallback(saved);          // manual: enter the UTR
+      if (data.status === 'FULFILLED') {
+        show('step-start', false); show('step-wait', false);
+        $('start-msg').textContent = 'Your key was already shown. If you lost it, contact us with your order email and transaction reference.';
+        show('step-start', true); save({ done: true });
+        return;
+      }
+      if (data.status === 'REJECTED') {
+        show('step-start', true);
+        $('start-msg').textContent = 'This order was not completed. Please start again, or contact us if money was taken.';
+        save({ done: true });
+      }
+    } catch (e) {
+      // Cannot reach the server right now: keep the order and try again on the next visit.
+      show('step-start', true);
+      $('start-msg').textContent = 'We could not check your order just now. Please refresh the page in a minute.';
+    }
+  }
+
+  const saved = load();
+  if (saved && saved.orderId && !saved.done) resume(saved);
 })();
 </script>
 </body>
